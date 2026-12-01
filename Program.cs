@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Diagnostics.Tracing;
 
 // default is authenticated proxy
 ProxyMode proxyMode = ProxyMode.Authenticated;
@@ -30,6 +31,7 @@ using var handler = new HttpClientHandler
         : CredentialCache.DefaultNetworkCredentials
 };
 using var client = new HttpClient(handler);
+using var networkEvents = new NetworkEventListener();
 
 try
 {
@@ -72,4 +74,40 @@ enum ProxyMode
     Disabled = 0,
     Anonymous = 1,
     Authenticated = 2
+}
+
+sealed class NetworkEventListener : EventListener
+{
+    private static readonly string[] RelevantEventNames =
+    [
+        "Request",
+        "Response",
+        "Connect",
+        "Proxy",
+        "Auth",
+        "Handshake",
+        "Challenge"
+    ];
+
+    protected override void OnEventSourceCreated(EventSource eventSource)
+    {
+        if (eventSource.Name is "System.Net.Http" or "System.Net.Security")
+        {
+            EnableEvents(eventSource, EventLevel.Informational, EventKeywords.All);
+        }
+    }
+
+    protected override void OnEventWritten(EventWrittenEventArgs eventData)
+    {
+        if (!RelevantEventNames.Any(
+                term => eventData.EventName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true))
+        {
+            return;
+        }
+
+        string details = eventData.Payload is null
+            ? string.Empty
+            : $" {string.Join(", ", eventData.Payload)}";
+        Console.Error.WriteLine($"[{eventData.EventSource.Name}/{eventData.EventName}]{details}");
+    }
 }
